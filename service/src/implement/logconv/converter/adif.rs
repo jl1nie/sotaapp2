@@ -77,7 +77,7 @@ struct QsoFields {
 
 impl QsoFields {
     fn new(qso: &QsoRecord, station: &Station, date: &str, time: &str) -> Self {
-        let base = vec![
+        let mut base = vec![
             adif_field(AdifField::StationCallsign, &station.activator),
             adif_field(AdifField::Operator, &station.operator),
             adif_field(AdifField::Call, &qso.callsign),
@@ -86,6 +86,10 @@ impl QsoFields {
             adif_field(AdifField::Band, &qso.band_wlen),
             adif_field(AdifField::Mode, &qso.mode),
         ];
+        // DIGITALVOICE の方式(C4FM など)や MFSK の FT4 などは SUBMODE に書く
+        if !qso.sub_mode.is_empty() {
+            base.push(adif_field(AdifField::Submode, &qso.sub_mode));
+        }
         let mut with_rst = base.clone();
         with_rst.push(adif_field(AdifField::RstSent, &qso.rst_sent));
         with_rst.push(adif_field(AdifField::RstRcvd, &qso.rst_rcvd));
