@@ -127,10 +127,16 @@ fn adif_line(
         ),
         adif_field(AdifField::Band, &qso.band_wlen),
         adif_field(AdifField::Mode, &qso.mode),
+    ];
+    // DIGITALVOICE の方式(C4FM など)や MFSK の FT4 などは SUBMODE に書く
+    if !qso.sub_mode.is_empty() {
+        fields.push(adif_field(AdifField::Submode, &qso.sub_mode));
+    }
+    fields.extend([
         adif_field(AdifField::RstSent, &qso.rst_sent),
         adif_field(AdifField::RstRcvd, &qso.rst_rcvd),
         adif_field(AdifField::MySotaRef, &my.sota),
-    ];
+    ]);
     if !his.sota.is_empty() {
         fields.push(adif_field(AdifField::SotaRef, &his.sota));
     }

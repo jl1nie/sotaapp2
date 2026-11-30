@@ -23,12 +23,17 @@ pub static SOTA_MODE_TABLE: Lazy<Vec<(&'static str, Vec<&'static str>)>> = Lazy:
 /// ADIF mode normalization patterns
 pub static ADIF_NORMALIZE: Lazy<Vec<(&'static str, Vec<&'static str>)>> = Lazy::new(|| {
     vec![
-        ("DIGITALVOICE", vec!["DV"]),
-        ("DSTAR", vec!["D-STAR", "FUSION"]),
+        // `DV` だけのときは D-STAR とみなす(アイコムの無線機は D-STAR を DV と出す)
+        ("DSTAR", vec!["DV", "D-STAR"]),
+        // FUSION は八重洲の C4FM
+        ("C4FM", vec!["FUSION"]),
     ]
 });
 
 /// ADIF mode/submode mapping
+///
+/// ADIF 3.1.3 から、C4FM・DSTAR はモードとしては書き出さない(Import-only)。
+/// `DIGITALVOICE` をモードに、方式をサブモードにする
 pub static ADIF_MODE_TABLE: Lazy<Vec<(&'static str, Vec<&'static str>)>> = Lazy::new(|| {
     vec![
         (
@@ -118,6 +123,18 @@ mod tests {
         assert_eq!(
             mode_to_adif_mode("C4FM"),
             ("DIGITALVOICE".to_string(), "C4FM".to_string())
+        );
+        assert_eq!(
+            mode_to_adif_mode("FUSION"),
+            ("DIGITALVOICE".to_string(), "C4FM".to_string())
+        );
+        assert_eq!(
+            mode_to_adif_mode("dv"),
+            ("DIGITALVOICE".to_string(), "DSTAR".to_string())
+        );
+        assert_eq!(
+            mode_to_adif_mode("D-STAR"),
+            ("DIGITALVOICE".to_string(), "DSTAR".to_string())
         );
     }
 

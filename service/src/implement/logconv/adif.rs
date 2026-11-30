@@ -20,6 +20,7 @@ pub enum AdifField {
     TimeOn,
     Band,
     Mode,
+    Submode,
     RstSent,
     RstRcvd,
     MySig,
@@ -44,6 +45,7 @@ impl AdifField {
             Self::TimeOn => "TIME_ON",
             Self::Band => "BAND",
             Self::Mode => "MODE",
+            Self::Submode => "SUBMODE",
             Self::RstSent => "RST_SENT",
             Self::RstRcvd => "RST_RCVD",
             Self::MySig => "MY_SIG",
@@ -238,7 +240,11 @@ pub fn decode_adif_fields(fields: &AdifFields) -> Result<QsoRecord, RecordError>
         (None, Some(band)) => band.clone(),
         (None, None) => String::new(),
     };
-    let (mode, sub_mode) = mode_to_adif_mode(&field("MODE"));
+    // サブモードはモードから決まらなければ、ファイルの SUBMODE をそのまま使う
+    let (mode, sub_mode) = match mode_to_adif_mode(&field("MODE")) {
+        (mode, sub) if sub.is_empty() => (mode, field("SUBMODE").to_uppercase()),
+        found => found,
+    };
 
     let first_of = |names: [&str; 2]| {
         names
@@ -314,6 +320,25 @@ mod tests {
         assert_eq!(qso.mode, "CW");
         assert_eq!(qso.rst_sent, "599");
         assert_eq!(qso.rst_rcvd, "559");
+    }
+
+    #[test]
+    fn test_decode_adif_submode() {
+        let qso = |r: &str| decode_adif(r).unwrap();
+        let rec =
+            |mode: &str| format!("<CALL:6>JL1NIE<QSO_DATE:8>20241228<TIME_ON:4>1234{mode}<EOR>");
+        // ファイルの SUBMODE を使う
+        let q = qso(&rec("<MODE:12>DIGITALVOICE<SUBMODE:4>c4fm"));
+        assert_eq!(
+            (q.mode.as_str(), q.sub_mode.as_str()),
+            ("DIGITALVOICE", "C4FM")
+        );
+        // 古い書き方(モードが DSTAR)も、DIGITALVOICE と DSTAR にする
+        let q = qso(&rec("<MODE:5>DSTAR"));
+        assert_eq!(
+            (q.mode.as_str(), q.sub_mode.as_str()),
+            ("DIGITALVOICE", "DSTAR")
+        );
     }
 
     #[test]
