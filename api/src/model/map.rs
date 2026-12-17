@@ -360,6 +360,18 @@ impl NearbyRef {
     ///
     /// DBの検索は正方形の範囲で絞るため、ここで距離により円に絞り直す。
     pub fn collect(result: FindResult, lat: f64, lon: f64, radius_m: u32) -> Vec<NearbyRef> {
+        let mut refs = Self::from_result(result);
+        for r in refs.iter_mut() {
+            r.distance_m = calculate_distance(lat, lon, r.latitude, r.longitude).round() as u32;
+        }
+        refs.retain(|r| r.distance_m <= radius_m);
+        refs.sort_by_key(|r| r.distance_m);
+        refs.truncate(MAX_NEARBY);
+        refs
+    }
+
+    /// 検索結果を、SOTA・POTAの順に並べる(距離は0のまま。絞り込み・並べ替えはしない)
+    pub fn from_result(result: FindResult) -> Vec<NearbyRef> {
         let mut refs = Vec::new();
 
         for r in result.sota.unwrap_or_default() {
@@ -402,12 +414,6 @@ impl NearbyRef {
             });
         }
 
-        for r in refs.iter_mut() {
-            r.distance_m = calculate_distance(lat, lon, r.latitude, r.longitude).round() as u32;
-        }
-        refs.retain(|r| r.distance_m <= radius_m);
-        refs.sort_by_key(|r| r.distance_m);
-        refs.truncate(MAX_NEARBY);
         refs
     }
 }

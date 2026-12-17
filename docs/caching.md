@@ -24,6 +24,7 @@ Cloudflare がそれに従って応答を覚える(`api/src/handler/cache.rs` �
 
 - **`/sota/maps`(地域の地図の本体)・`/sota/summits/{code}/map`・`/sota/summits/{code}/pota`**: FLEonline は、版(`/sota/maps/versions`)が変わったときだけ地図を取り直す。地図の本体を覚えさせると、版の問い合わせだけが新しく、古い地図を新しい版として端末に保存してしまう恐れがある。
 - 管理系(`/admin`・見直し・取り込み)、ログ、認証、`/activation/aprs/log`。
+- **`/mcp`(MCP サーバー)**: POST だけで、応答は要求ごとに違う。`cached` は付けない([mcp-manual.ja.md](mcp-manual.ja.md))。
 
 ## Cloudflare のキャッシュルール(必須。設定済み: 2026-10-25)
 

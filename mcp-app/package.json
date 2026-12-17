@@ -1,0 +1,21 @@
+{
+  "name": "sotaapp2-mcp-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MCP Apps の地図 UI。build の出力は ../api/assets/mcp_map.html(Rust が埋め込む)",
+  "scripts": {
+    "build": "tsc --noEmit && vite build && cp dist/index.html ../api/assets/mcp_map.html",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^2.2.0",
+    "leaflet": "^1.9.4"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vite-plugin-singlefile": "^2.3.4"
+  }
+}

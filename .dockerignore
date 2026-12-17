@@ -4,3 +4,6 @@ data/
 *.db
 *.db-shm
 *.db-wal
+mcp-app/node_modules/
+mcp-app/dist/
+admin/node_modules/
