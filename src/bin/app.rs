@@ -219,7 +219,25 @@ async fn bootstrap() -> Result<()> {
 
     // OpenAPIレベルに応じてSwagger UIを設定
     let openapi_level = config.openapi_level;
-    let mut app = Router::new().merge(v2::routes(admin_auth));
+    // MCP サーバー(MCP Apps)。受け付ける Host は MCP_ALLOWED_HOSTS(カンマ区切り)で上書きできる
+    let mcp_hosts: Vec<String> = std::env::var("MCP_ALLOWED_HOSTS")
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(|h| h.trim().to_string())
+                .filter(|h| !h.is_empty())
+                .collect()
+        })
+        .filter(|hosts: &Vec<String>| !hosts.is_empty())
+        .unwrap_or_else(|| {
+            api::handler::mcp::DEFAULT_ALLOWED_HOSTS
+                .iter()
+                .map(|h| h.to_string())
+                .collect()
+        });
+    let mut app = Router::new()
+        .merge(v2::routes(admin_auth))
+        .merge(api::handler::mcp::routes(&app_state, mcp_hosts));
 
     if let Some(openapi_doc) = api::create_api_doc(openapi_level) {
         let swagger_path = "/api/v2/docs";

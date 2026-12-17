@@ -8,6 +8,7 @@ pub mod health;
 pub mod locator;
 pub mod logconv;
 pub mod map;
+pub mod mcp;
 pub mod multipart;
 pub mod pota;
 pub mod propagation;

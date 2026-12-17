@@ -28,6 +28,7 @@ uuid = { version = "^1.15.1", features = [
     "macro-diagnostics",
 ] }
 async-trait = "0.1.83"
+rmcp = { version = "3.15", default-features = false, features = ["server", "transport-streamable-http-server"] }
 axum = { version = "0.8.1", features = ["macros", "http2", "multipart", "ws"] }
 axum-extra = { version = "0.10.0", features = [
     "cookie",

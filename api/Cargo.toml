@@ -30,6 +30,8 @@ validator.workspace = true
 futures-util.workspace = true
 utoipa.workspace = true
 csv.workspace = true
+rmcp.workspace = true
+async-trait.workspace = true
 
 [dev-dependencies]
 axum-test.workspace = true

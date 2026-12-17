@@ -13,7 +13,9 @@
 #             (build は、追跡している static/ を書き換える。clean の段階の中でだけ走らせる)
 #   clean     コミットした HEAD を、きれいなチェックアウト(git worktree。未追跡・無視のファイルなし)で、
 #             SQLX_OFFLINE=true・.env.test なし(CI と同じ)の cargo nextest と、admin/ の npm ci → check → vitest →
-#             build。CI が見るもの。**先にコミットする**(HEAD を試すので、作業ツリーの変更は見ない)。
+#             build。mcp-app/ の npm ci → build で、コミットした api/assets/mcp_map.html と同じものができるか
+#             (UI を直して build し忘れると、Rust が古い HTML を埋め込む)。
+#             CI が見るもの。**先にコミットする**(HEAD を試すので、作業ツリーの変更は見ない)。
 #
 # 最後の行は `VERIFY PASS` か `VERIFY FAIL: <段階>[, <段階>]`、終了コードは PASS のときだけ 0。
 # 結果はこの行だけで読む。ラッパーなしで直接走らせる(`run_in_background` に `; echo` を足さない):
@@ -118,7 +120,9 @@ clean_checkout() {
     cd "$dir" &&
       env -u DATABASE_URL SQLX_OFFLINE=true CARGO_TARGET_DIR="$root/target" \
         cargo nextest run --workspace --status-level fail --test-threads=1 &&
-      cd admin && npm ci && npm run check && npx vitest run && npm run build
+      (cd admin && npm ci && npm run check && npx vitest run && npm run build) &&
+      (cd mcp-app && npm ci && npm run build) &&
+      git diff --exit-code --stat -- api/assets/mcp_map.html
   )
   local status=$?
   git worktree remove --force "$dir" >/dev/null 2>&1
