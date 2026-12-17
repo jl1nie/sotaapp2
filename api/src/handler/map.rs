@@ -257,9 +257,6 @@ fn render_map_html(param: &MapParam, nearby: &[NearbyRef]) -> String {
     )
 }
 
-/// 中心の近くにあるSOTA山岳・POTA公園を検索する
-///
-/// 近傍は補助情報なので、検索に失敗しても地図自体は返す(空として扱う)。
 /// 中心から`radius_m`以内のSOTA/POTAを探す検索条件(正方形で絞る。円には`NearbyRef::collect`で絞り直す)
 pub(crate) fn nearby_query(lat: f64, lon: f64, radius_m: u32) -> FindRef {
     FindRefBuilder::default()
@@ -270,6 +267,9 @@ pub(crate) fn nearby_query(lat: f64, lon: f64, radius_m: u32) -> FindRef {
         .build()
 }
 
+/// 中心の近くにあるSOTA山岳・POTA公園を検索する
+///
+/// 近傍は補助情報なので、検索に失敗しても地図自体は返す(空として扱う)。
 async fn find_nearby(user_service: &dyn UserService, param: &MapParam) -> Vec<NearbyRef> {
     if !param.want_refs() {
         return Vec::new();

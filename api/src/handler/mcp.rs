@@ -58,7 +58,10 @@ pub const DEFAULT_ALLOWED_HOSTS: [&str; 3] = ["sotaapp2.sotalive.net", "localhos
 const SEARCH_MAX: u32 = 50;
 const SEARCH_DEFAULT: u32 = 20;
 /// 座標で探すときの半径の上限(km)と既定
-const SEARCH_MAX_RADIUS_KM: f64 = 50.0;
+const SEARCH_MAX_RADIUS_KM: f64 = 20.0;
+/// 座標で探すときに DB から取る件数(種類ごと)。DB はコードの順に並べてから切るので、
+/// 範囲の中を全部取ってから距離で並べ替える。20 km の円を覆う箱なら、山の多い地域でもこれで足りる
+const SEARCH_CENTER_FETCH: i32 = 500;
 const SEARCH_DEFAULT_RADIUS_KM: f64 = 5.0;
 /// 山頂の地図に出す近傍の半径(m)
 const SUMMIT_NEARBY_RADIUS_M: u32 = 3000;
@@ -407,6 +410,20 @@ fn is_summit_code(code: &str) -> bool {
         && num.chars().all(|c| c.is_ascii_digit())
 }
 
+/// SOTA と POTA を交互に並べる(それぞれの中の順は保つ)
+fn interleave_by_kind(refs: Vec<NearbyRef>) -> Vec<NearbyRef> {
+    let (sota, pota): (Vec<_>, Vec<_>) = refs.into_iter().partition(|r| r.kind == RefKind::Sota);
+    let mut out = Vec::with_capacity(sota.len() + pota.len());
+    let (mut a, mut b) = (sota.into_iter(), pota.into_iter());
+    loop {
+        match (a.next(), b.next()) {
+            (None, None) => break,
+            (x, y) => out.extend(x.into_iter().chain(y)),
+        }
+    }
+    out
+}
+
 fn display_name(r: &NearbyRef) -> String {
     match &r.name_j {
         Some(j) if !j.is_empty() && j != &r.name => format!("{} ({})", j, r.name),
@@ -479,11 +496,23 @@ impl SotaMcp {
         if let Some((lat, lon)) = center {
             builder = builder.center(lon, lat, radius_m);
         }
-        // 円に絞り直すと減るので、多めに取る
+        let fetch = if center.is_some() {
+            SEARCH_CENTER_FETCH
+        } else {
+            // 種類ごとに 1 件多く取って、まだあるかを知る
+            limit as i32 + 1
+        };
         let found = self
             .data
-            .find_references(builder.limit((limit * 4) as i32).build())
+            .find_references(builder.limit(fetch).build())
             .await?;
+        let hit_cap = [
+            found.sota.as_ref().map(Vec::len),
+            found.pota.as_ref().map(Vec::len),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|n| n >= fetch as usize);
         let mut refs = NearbyRef::from_result(found);
         if let Some((lat, lon)) = center {
             for r in refs.iter_mut() {
@@ -491,8 +520,12 @@ impl SotaMcp {
             }
             refs.retain(|r| r.distance_m as f64 <= radius_m);
             refs.sort_by_key(|r| r.distance_m);
+        } else {
+            // 名前だけのときは、SOTA と POTA を交互に並べる(片方だけで埋まらないように)
+            refs = interleave_by_kind(refs);
         }
-        let total = refs.len();
+        // まだほかにあるか(座標のときは、DB の上限に当たったら全部は見ていない)
+        let more = refs.len() > limit as usize || hit_cap;
         refs.truncate(limit as usize);
 
         let mut text = match (&query, center) {
@@ -506,9 +539,9 @@ impl SotaMcp {
         if refs.is_empty() {
             text.push_str("no SOTA/POTA references found.");
         } else {
-            text.push_str(&format!("{} found", total));
-            if total > refs.len() {
-                text.push_str(&format!(" (showing {})", refs.len()));
+            text.push_str(&format!("{} shown", refs.len()));
+            if more {
+                text.push_str(" (more exist; narrow the query or radius)");
             }
             text.push_str(".\n");
             let lines: Vec<_> = refs
@@ -523,7 +556,7 @@ impl SotaMcp {
             "query": query,
             "center": center.map(|(lat, lon)| json!({ "latitude": lat, "longitude": lon })),
             "radiusM": center.map(|_| radius_m.round() as u32),
-            "total": total,
+            "more": more,
             "results": refs,
         });
         Ok(tool_result(text, structured, None))
@@ -533,10 +566,9 @@ impl SotaMcp {
         let args: SummitArgs = parse_args(args)?;
         let code = args.summit_code.trim().to_ascii_uppercase();
         if !is_summit_code(&code) {
-            return Err(ToolError::Invalid(format!(
-                "Invalid summit code: {}. Use the form JA/ST-004.",
-                args.summit_code
-            )));
+            return Err(ToolError::Invalid(
+                "Invalid summit code. Use the form JA/ST-004.".into(),
+            ));
         }
 
         let found = self
@@ -731,6 +763,7 @@ mod tests {
 
     struct FakeData {
         sota: Vec<domain::model::sota::SotaReference>,
+        pota: Vec<domain::model::pota::PotaRefLog>,
         map: Option<String>,
         queries: Mutex<Vec<FindRef>>,
     }
@@ -738,17 +771,30 @@ mod tests {
     #[async_trait]
     impl McpData for FakeData {
         async fn find_references(&self, query: FindRef) -> AppResult<FindResult> {
+            // DB と同じく、コードの順に並べてから種類ごとに limit で切る
             let code = query.sota_code.clone();
+            let limit = query.limit.map_or(usize::MAX, |l| l as usize);
             self.queries.lock().unwrap().push(query);
-            let sota = self
+            let mut sota: Vec<_> = self
                 .sota
                 .iter()
                 .filter(|s| code.as_ref().is_none_or(|c| &s.summit_code == c))
                 .cloned()
                 .collect();
+            sota.sort_by(|a, b| a.summit_code.cmp(&b.summit_code));
+            sota.truncate(limit);
+            let mut pota: Vec<_> = if code.is_some() {
+                vec![]
+            } else {
+                self.pota
+                    .iter()
+                    .map(|p| park(&p.pota_code, p.latitude, p.longitude))
+                    .collect()
+            };
+            pota.truncate(limit);
             Ok(FindResult {
                 sota: Some(sota),
-                pota: Some(vec![]),
+                pota: Some(pota),
             })
         }
         async fn find_summit_map(&self, code: SummitCode) -> AppResult<Option<SummitMap>> {
@@ -796,12 +842,37 @@ mod tests {
         }
     }
 
+    fn park(code: &str, lat: f64, lon: f64) -> domain::model::pota::PotaRefLog {
+        domain::model::pota::PotaRefLog {
+            pota_code: code.to_string(),
+            wwff_code: String::new(),
+            park_name: code.to_string(),
+            park_name_j: String::new(),
+            park_location: String::new(),
+            park_locid: String::new(),
+            park_type: String::new(),
+            park_inactive: false,
+            park_area: 0,
+            longitude: lon,
+            latitude: lat,
+            maidenhead: String::new(),
+            attempts: None,
+            activations: None,
+            first_qso_date: None,
+            qsos: None,
+        }
+    }
+
     fn router(map: Option<&str>) -> Router {
-        let data = FakeData {
+        router_with(FakeData {
             sota: vec![summit("JA/YN-001", 35.8714, 138.6253)],
+            pota: vec![],
             map: map.map(str::to_string),
             queries: Mutex::new(vec![]),
-        };
+        })
+    }
+
+    fn router_with(data: FakeData) -> Router {
         mcp_router(
             Arc::new(data),
             DEFAULT_ALLOWED_HOSTS
@@ -1004,7 +1075,11 @@ mod tests {
         // 中心から約 1.3 km の山頂。半径 1 km では外れ、2 km では入る
         let near = json!({ "lat": 35.86, "lon": 138.6253, "radius_km": 1 });
         let result = call("search_references", near, None).await;
-        assert_eq!(result["structuredContent"]["total"], 0, "{result}");
+        assert_eq!(
+            result["structuredContent"]["results"],
+            json!([]),
+            "{result}"
+        );
         let wide = json!({ "lat": 35.86, "lon": 138.6253, "radius_km": 2 });
         let result = call("search_references", wide, None).await;
         let s = &result["structuredContent"];
@@ -1022,6 +1097,64 @@ mod tests {
         assert_eq!(s["nearby"][0]["code"], "JA/YN-001");
         let result = call("show_map", json!({ "lat": 95.0, "lon": 138.0 }), None).await;
         assert_eq!(result["isError"], true);
+    }
+
+    async fn call_with(data: FakeData, name: &str, args: Value) -> Value {
+        let (status, _, body) = post(
+            router_with(data),
+            "localhost",
+            rpc(3, "tools/call", json!({ "name": name, "arguments": args })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["result"].clone()
+    }
+
+    #[tokio::test]
+    async fn search_by_center_finds_nearest_even_if_code_sorts_last() {
+        // コードの若い遠い山が 40 座、いちばん近い山はコードが最後。DB は コード順 → LIMIT なので、
+        // 取る件数が少ないと、近い山が切られる
+        let mut sota: Vec<_> = (0..40)
+            .map(|i| summit(&format!("JA/NN-{i:03}"), 35.9 + 0.001 * i as f64, 138.7))
+            .collect();
+        sota.push(summit("JA/NN-999", 35.8001, 138.6001));
+        let data = FakeData {
+            sota,
+            pota: vec![],
+            map: None,
+            queries: Mutex::new(vec![]),
+        };
+        let args = json!({ "lat": 35.8, "lon": 138.6, "radius_km": 20, "limit": 5 });
+        let result = call_with(data, "search_references", args).await;
+        let s = &result["structuredContent"];
+        assert_eq!(s["results"][0]["code"], "JA/NN-999", "{s}");
+        assert_eq!(s["more"], true);
+    }
+
+    #[tokio::test]
+    async fn search_by_name_mixes_sota_and_pota() {
+        let data = FakeData {
+            sota: (0..5)
+                .map(|i| summit(&format!("JA/YN-{i:03}"), 35.8, 138.6))
+                .collect(),
+            pota: vec![park("JP-0010", 35.8, 138.6)],
+            map: None,
+            queries: Mutex::new(vec![]),
+        };
+        let result = call_with(
+            data,
+            "search_references",
+            json!({ "query": "a", "limit": 2 }),
+        )
+        .await;
+        let codes: Vec<_> = result["structuredContent"]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["code"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(codes, ["JA/YN-000", "JP-0010"]);
+        assert_eq!(result["structuredContent"]["more"], true);
     }
 
     #[test]

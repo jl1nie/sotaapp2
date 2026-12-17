@@ -41,7 +41,8 @@ interface SearchView {
   query?: string | null
   center?: { latitude: number; longitude: number } | null
   radiusM?: number | null
-  total: number
+  /** まだほかにある(件数の上限で切った) */
+  more: boolean
   results: Ref[]
 }
 
@@ -205,7 +206,7 @@ function addRefMarkers(refs: Ref[], withDistance: boolean) {
       fillOpacity: 0.9,
     })
       .bindPopup(() => refPopup(r, withDistance))
-      .bindTooltip(r.code, { direction: 'top', offset: [0, -6] })
+      .bindTooltip(el('span', {}, r.code), { direction: 'top', offset: [0, -6] })
       .addTo(overlay)
   }
 }
@@ -271,7 +272,7 @@ function renderSearch(v: SearchView) {
       { class: 'sub' },
       v.results.length === 0
         ? '見つかりませんでした / No results'
-        : `${v.total} 件${v.total > v.results.length ? `(${v.results.length} 件を表示)` : ''} · マーカーを押すと詳細`,
+        : `${v.results.length} 件${v.more ? '(ほかにもあります。条件を絞ってください)' : ''} · マーカーを押すと詳細`,
     ),
   )
 }
@@ -430,7 +431,8 @@ function renderPoint(v: PointView) {
   const c: [number, number] = [v.latitude, v.longitude]
   chooseBase(...c)
   L.circleMarker(c, { radius: 7, color: '#fff', weight: 2, fillColor: COLOR.center, fillOpacity: 1 })
-    .bindTooltip(v.label || `${v.latitude.toFixed(5)}, ${v.longitude.toFixed(5)}`, { permanent: !!v.label, direction: 'top', offset: [0, -6] })
+    // Leaflet は文字列を innerHTML で入れるので、要素で渡す(label はモデルが決める)
+    .bindTooltip(el('span', {}, v.label || `${v.latitude.toFixed(5)}, ${v.longitude.toFixed(5)}`), { permanent: !!v.label, direction: 'top', offset: [0, -6] })
     .addTo(overlay)
   L.circle(c, { radius: v.radiusM, color: COLOR.center, weight: 1, dashArray: '4 4', fill: false }).addTo(overlay)
   addRefMarkers(v.nearby, true)
