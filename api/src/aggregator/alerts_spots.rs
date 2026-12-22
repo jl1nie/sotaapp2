@@ -8,45 +8,19 @@ use domain::model::activation::{Alert, Spot};
 use registry::AppRegistry;
 use service::services::AdminPeriodicService;
 
-use super::spot_parse::{pota_spots_from_body, sota_spots_from_body};
-use crate::model::alerts::{PotaAlert, SotaAlert};
+use super::spot_parse::pota_spots_from_body;
+use crate::model::alerts::PotaAlert;
 
-pub async fn update_alerts(config: &AppConfig, registry: &Arc<AppRegistry>) -> AppResult<()> {
+/// SOTA のアラートは SOTA API のポーラー(`sota.rs`)が取ったものを受け取る。ここでは POTA だけ取りに行く
+pub async fn update_alerts(
+    config: &AppConfig,
+    registry: &Arc<AppRegistry>,
+    sota_alerts: Vec<Alert>,
+) -> AppResult<()> {
     let service: &dyn AdminPeriodicService = registry.resolve_ref();
     let client = http::client();
 
-    let endpoint = config.sota_alert_endpoint.clone();
-    let mut requests: Vec<Alert> = match client.get(&endpoint).send().await {
-        Err(e) => {
-            tracing::error!("Failed to fetch SOTA alerts: {:?}", e);
-            vec![]
-        }
-        Ok(resp) => match resp.json::<Vec<SotaAlert>>().await {
-            Err(e) => {
-                tracing::error!("Failed to parse SOTA alerts: {:?}", e);
-                vec![]
-            }
-            Ok(sota_alerts) => {
-                let total = sota_alerts.len();
-                let converted: Vec<Alert> = sota_alerts
-                    .into_iter()
-                    .filter_map(|sa| match AppResult::<Alert>::from(sa) {
-                        Ok(a) => Some(a),
-                        Err(e) => {
-                            tracing::warn!("Failed to convert SOTA alert: {:?}", e);
-                            None
-                        }
-                    })
-                    .collect();
-                tracing::info!(
-                    "Fetched SOTA alerts: {}/{} converted",
-                    converted.len(),
-                    total
-                );
-                converted
-            }
-        },
-    };
+    let mut requests: Vec<Alert> = sota_alerts;
 
     let endpoint = config.pota_alert_endpoint.clone();
     match client.get(&endpoint).send().await {
@@ -103,22 +77,12 @@ async fn fetch_body(client: &reqwest::Client, endpoint: &str, label: &str) -> Op
     }
 }
 
+/// POTA のスポットを取る。SOTA のスポットは SOTA API のポーラー(`sota.rs`)が取って保存する
 pub async fn update_spots(config: &AppConfig, registry: &Arc<AppRegistry>) -> AppResult<()> {
     let service: &dyn AdminPeriodicService = registry.resolve_ref();
     let client = http::client();
 
     let mut requests: Vec<Spot> = vec![];
-
-    // 旧スポット API は廃止済み。SOTA 側の新しい取得方法が決まるまで取得しない(SOTA_SPOT_ENABLED=true で有効化)
-    if config.sota_spot_enabled {
-        if let Some(body) = fetch_body(client, &config.sota_spot_endpoint, "SOTA").await {
-            let spots = sota_spots_from_body(&body);
-            tracing::info!("Fetched SOTA spots: {}", spots.len());
-            requests.extend(spots);
-        }
-    } else {
-        tracing::debug!("SOTA spot update is disabled");
-    }
 
     if let Some(body) = fetch_body(client, &config.pota_spot_endpoint, "POTA").await {
         let spots = pota_spots_from_body(&body);
@@ -126,7 +90,7 @@ pub async fn update_spots(config: &AppConfig, registry: &Arc<AppRegistry>) -> Ap
         requests.extend(spots);
     }
 
-    tracing::info!("Updating {} spots total.", requests.len());
+    tracing::info!("Updating {} POTA spots.", requests.len());
 
     service.update_spots(requests).await?;
     Ok(())

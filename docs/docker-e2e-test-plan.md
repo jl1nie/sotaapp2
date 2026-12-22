@@ -224,8 +224,8 @@ services:
       PORT: "8080"
       GEOMAG_ENDPOINT: "https://services.swpc.noaa.gov/text/daily-geomagnetic-indices.txt"
       GEOMAG_SCHEDULE: "0 0 */3 * * *"
-      SOTA_SPOT_ENDPOINT: "https://api2.sota.org.uk/api/spots/20?"
-      SOTA_ALERT_ENDPOINT: "https://api2.sota.org.uk/api/alerts"
+      # テストから本物の SOTA API を呼ばない(利用の決まりは docs/sota-api.md)
+      SOTA_API_ENABLED: "false"
       POTA_SPOT_ENDPOINT: "https://api.pota.app/spot/activator"
       POTA_ALERT_ENDPOINT: "https://api.pota.app/activation"
       SPOT_INTERVAL: "60"

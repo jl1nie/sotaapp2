@@ -21,10 +21,22 @@ pub struct AppConfig {
     /// キャッシュ(MiniKvs)に持つエントリ数の上限。超えると最も長く使われていないものから捨てる
     pub kvs_capacity: usize,
     pub log_level: String,
+    /// SOTA API(api-db2.sota.org.uk)のアラート一覧
     pub sota_alert_endpoint: String,
+    /// アラートの epoch。一覧はこれが変わったときだけ取り直す
+    pub sota_alert_epoch_endpoint: String,
+    /// SOTA API のスポット一覧
     pub sota_spot_endpoint: String,
-    /// SOTA スポットの取得を行うか。旧スポット API (api2.sota.org.uk/api/spots) は廃止されたため既定は無効
+    /// スポットの epoch。一覧はこれが変わったときだけ取り直す(アラートの epoch とは別物)
+    pub sota_spot_epoch_endpoint: String,
+    /// SOTA API(スポットとアラート)を呼ぶか。E2E テストなど、本物の API に触れたくないときに false
+    pub sota_api_enabled: bool,
+    /// SOTA スポットの取得を行うか
     pub sota_spot_enabled: bool,
+    /// SOTA API に送る User-Agent(アプリ名とコールサインを入れる決まり)
+    pub sota_user_agent: String,
+    /// SOTA API へのリクエストの最短間隔(秒)。決まりで 60 秒に 1 回まで。60 未満は 60 にする
+    pub sota_api_interval: u64,
     pub pota_alert_endpoint: String,
     pub pota_spot_endpoint: String,
     pub sota_summitlist_endpoint: String,
@@ -128,6 +140,26 @@ fn admin_dev_email() -> Option<String> {
     None
 }
 
+/// SOTA API(api-db2)の既定のエンドポイント
+pub const SOTA_ALERT_ENDPOINT: &str = "https://api-db2.sota.org.uk/api/alerts/24/all/all";
+pub const SOTA_ALERT_EPOCH_ENDPOINT: &str = "https://api-db2.sota.org.uk/api/alerts/epoch";
+/// `-1` は直近 1 時間分。epoch が変わったときだけ取るので、これで取りこぼさない
+pub const SOTA_SPOT_ENDPOINT: &str = "https://api-db2.sota.org.uk/api/spots/-1/all/all";
+pub const SOTA_SPOT_EPOCH_ENDPOINT: &str = "https://api-db2.sota.org.uk/api/spots/epoch";
+/// SOTA API に名乗る User-Agent。アプリ名・コールサイン・連絡先
+pub const SOTA_USER_AGENT: &str = "sotaapp2/0.1.0 (JL1NIE; https://www.sotalive.net)";
+/// SOTA API の決まり: リクエストは 60 秒に 1 回まで
+pub const SOTA_API_MIN_INTERVAL_SECS: u64 = 60;
+
+/// SOTA のエンドポイントを環境変数から読む。廃止された旧 API(api2.sota.org.uk)を
+/// 指したままの設定は使わず、既定(api-db2)にする
+fn sota_endpoint_or(key: &str, default: &str) -> String {
+    match env_non_empty(key) {
+        Some(v) if !v.contains("api2.sota.org.uk") => v,
+        _ => default.to_string(),
+    }
+}
+
 /// 環境変数を取得（デフォルト値あり）
 fn env_or(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
@@ -176,16 +208,23 @@ impl AppConfig {
             admin_dev_email: admin_dev_email(),
             kvs_capacity: env_parse_or("KVS_CAPACITY", 256),
 
-            // SOTA エンドポイント
-            sota_alert_endpoint: env_or(
-                "SOTA_ALERT_ENDPOINT",
-                "https://api2.sota.org.uk/api/alerts",
+            // SOTA エンドポイント(api-db2.sota.org.uk。利用の決まりは docs/sota-api.md)
+            sota_alert_endpoint: sota_endpoint_or("SOTA_ALERT_ENDPOINT", SOTA_ALERT_ENDPOINT),
+            sota_alert_epoch_endpoint: sota_endpoint_or(
+                "SOTA_ALERT_EPOCH_ENDPOINT",
+                SOTA_ALERT_EPOCH_ENDPOINT,
             ),
-            sota_spot_endpoint: env_or(
-                "SOTA_SPOT_ENDPOINT",
-                "https://api2.sota.org.uk/api/spots/20?",
+            sota_spot_endpoint: sota_endpoint_or("SOTA_SPOT_ENDPOINT", SOTA_SPOT_ENDPOINT),
+            sota_spot_epoch_endpoint: sota_endpoint_or(
+                "SOTA_SPOT_EPOCH_ENDPOINT",
+                SOTA_SPOT_EPOCH_ENDPOINT,
             ),
-            sota_spot_enabled: env_parse_or("SOTA_SPOT_ENABLED", false),
+            sota_api_enabled: env_parse_or("SOTA_API_ENABLED", true),
+            sota_spot_enabled: env_parse_or("SOTA_SPOT_ENABLED", true),
+            sota_user_agent: env_non_empty("SOTA_USER_AGENT")
+                .unwrap_or_else(|| SOTA_USER_AGENT.to_string()),
+            sota_api_interval: env_parse_or("SOTA_API_INTERVAL", SOTA_API_MIN_INTERVAL_SECS)
+                .max(SOTA_API_MIN_INTERVAL_SECS),
             sota_summitlist_endpoint: env_or(
                 "SOTA_SUMMITLIST_ENDPOINT",
                 "https://www.sotadata.org.uk/summitslist.csv",
@@ -250,11 +289,35 @@ mod tests {
     use std::str::FromStr;
 
     #[test]
-    fn test_sota_spot_is_disabled_by_default() {
-        // 旧 SOTA スポット API は廃止済みのため、環境変数が無ければ取得しない
-        assert!(!env_parse_or("SOTA_SPOT_ENABLED_UNSET_FOR_TEST", false));
-        std::env::set_var("SOTA_SPOT_ENABLED_SET_FOR_TEST", "true");
-        assert!(env_parse_or("SOTA_SPOT_ENABLED_SET_FOR_TEST", false));
+    fn test_sota_endpoint_ignores_legacy_api2() {
+        std::env::set_var(
+            "SOTA_ENDPOINT_LEGACY_FOR_TEST",
+            "https://api2.sota.org.uk/api/spots/20?",
+        );
+        assert_eq!(
+            sota_endpoint_or("SOTA_ENDPOINT_LEGACY_FOR_TEST", SOTA_SPOT_ENDPOINT),
+            SOTA_SPOT_ENDPOINT
+        );
+        std::env::set_var(
+            "SOTA_ENDPOINT_CUSTOM_FOR_TEST",
+            "https://api-db2.sota.org.uk/api/spots/-2/all/all",
+        );
+        assert_eq!(
+            sota_endpoint_or("SOTA_ENDPOINT_CUSTOM_FOR_TEST", SOTA_SPOT_ENDPOINT),
+            "https://api-db2.sota.org.uk/api/spots/-2/all/all"
+        );
+        assert_eq!(
+            sota_endpoint_or("SOTA_ENDPOINT_UNSET_FOR_TEST", SOTA_ALERT_ENDPOINT),
+            SOTA_ALERT_ENDPOINT
+        );
+    }
+
+    #[test]
+    fn test_sota_defaults_follow_api_guidelines() {
+        assert!(SOTA_SPOT_ENDPOINT.starts_with("https://api-db2.sota.org.uk/"));
+        assert!(SOTA_ALERT_ENDPOINT.starts_with("https://api-db2.sota.org.uk/"));
+        assert!(SOTA_USER_AGENT.contains("JL1NIE"));
+        const { assert!(SOTA_API_MIN_INTERVAL_SECS >= 60) };
     }
 
     #[test]

@@ -8,43 +8,90 @@ use common::error::{AppError, AppResult};
 use domain::model::activation::{Spot, SpotLog};
 use domain::model::AwardProgram;
 
+/// SOTA API(api-db2.sota.org.uk/api/spots/...)のスポット1件。
+/// 旧 API と違い `summitCode` は "JA/KN-006" のような完全な番号で、`timeStamp` は UTC("Z" 付き)。
+/// `frequency` は文字列のことも数値のこともあるので、どちらでも受ける。
+/// 使わない項目(summitName・points・epoch など)は読み捨てる。
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SotaSpot {
     pub id: i32,
-    #[serde(rename = "userID")]
-    pub user_id: i32,
+    #[serde(rename = "userID", default)]
+    pub user_id: Option<i32>,
     pub time_stamp: String,
+    #[serde(default)]
     pub comments: Option<String>,
-    pub callsign: String,
-    pub association_code: String,
+    /// 書き込んだ人
+    #[serde(default)]
+    pub callsign: Option<String>,
+    #[serde(default)]
+    pub association_code: Option<String>,
     pub summit_code: String,
     pub activator_callsign: String,
-    pub activator_name: String,
-    pub frequency: String,
-    pub mode: String,
-    pub summit_details: String,
-    pub highlight_color: Option<String>,
+    #[serde(default)]
+    pub activator_name: Option<String>,
+    #[serde(default)]
+    pub frequency: serde_json::Value,
+    #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
+    pub summit_details: Option<String>,
+    #[serde(default)]
+    pub summit_name: Option<String>,
+    #[serde(default)]
+    pub epoch: Option<String>,
+}
+
+/// "2026-12-02T12:59:00Z" も、旧形式の "2026-12-02T12:59:00"(UTC とみなす)も読む
+fn parse_sota_time(s: &str) -> AppResult<chrono::DateTime<Utc>> {
+    if let Ok(t) = chrono::DateTime::parse_from_rfc3339(s) {
+        return Ok(t.with_timezone(&Utc));
+    }
+    let naive = NaiveDateTime::parse_from_str(s.trim_end_matches('Z'), "%Y-%m-%dT%H:%M:%S%.f")
+        .map_err(AppError::ParseError)?;
+    Ok(Utc.from_utc_datetime(&naive))
+}
+
+/// "JA/KN-006" ならそのまま、"KN-006" なら協会コードを前に付ける
+fn sota_reference(association: Option<&str>, summit: &str) -> String {
+    let summit = summit.trim().to_uppercase();
+    match association.map(str::trim).filter(|a| !a.is_empty()) {
+        Some(a) if !summit.contains('/') => format!("{}/{}", a.to_uppercase(), summit),
+        _ => summit,
+    }
+}
+
+fn frequency_string(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::String(s) => s.trim().to_string(),
+        serde_json::Value::Number(n) => n.to_string(),
+        _ => String::new(),
+    }
 }
 
 impl From<SotaSpot> for AppResult<Spot> {
     fn from(s: SotaSpot) -> Self {
-        let naive = NaiveDateTime::parse_from_str(&s.time_stamp, "%Y-%m-%dT%H:%M:%S")
-            .map_err(AppError::ParseError)?;
-        let spot_time = Utc.from_local_datetime(&naive).unwrap();
+        let spot_time = parse_sota_time(&s.time_stamp)?;
+        let reference = sota_reference(s.association_code.as_deref(), &s.summit_code);
+        let reference_detail = s
+            .summit_details
+            .filter(|d| !d.trim().is_empty())
+            .or(s.summit_name)
+            .unwrap_or_default();
+        let comment = s.comments.filter(|c| c != "(null)");
         Ok(Spot {
             program: AwardProgram::SOTA,
             spot_id: s.id,
-            reference: s.association_code + "/" + &s.summit_code,
-            reference_detail: s.summit_details,
+            reference,
+            reference_detail,
             operator: call_to_operator(&s.activator_callsign),
             activator: s.activator_callsign,
-            activator_name: Some(s.activator_name),
+            activator_name: s.activator_name,
             spot_time,
-            frequency: s.frequency,
-            mode: s.mode,
-            spotter: s.callsign,
-            comment: s.comments,
+            frequency: frequency_string(&s.frequency),
+            mode: s.mode.unwrap_or_default(),
+            spotter: s.callsign.unwrap_or_default(),
+            comment,
         })
     }
 }
@@ -229,62 +276,89 @@ mod tests {
     // SotaSpot デシリアライズテスト
     // =====================================================
 
+    // SOTA API(api-db2)のスポットの形。summitCode は完全な番号、時刻は "Z" 付き
+    const SOTA_DB2_SPOT: &str = r#"{
+        "id": 123456,
+        "userID": 100,
+        "timeStamp": "2026-12-02T12:59:00Z",
+        "comments": "S9+",
+        "callsign": "JA2XYZ",
+        "associationCode": "JA",
+        "summitCode": "JA/TK-001",
+        "summitName": "Takaosan",
+        "AltM": 599,
+        "points": 1,
+        "activatorCallsign": "JA1ABC/P",
+        "activatorName": "Taro",
+        "frequency": "14.285",
+        "mode": "SSB",
+        "summitDetails": "Takaosan, 599m, 1 Point",
+        "highlightColor": null,
+        "type": "NORMAL",
+        "epoch": "a1b2c3"
+    }"#;
+
     #[test]
     fn test_sota_spot_deserialize() {
-        let json = r#"{
-            "id": 123456,
-            "userID": 100,
-            "timeStamp": "2024-06-15T10:30:00",
-            "comments": "S9+",
-            "callsign": "JA2XYZ",
-            "associationCode": "JA",
-            "summitCode": "TK-001",
-            "activatorCallsign": "JA1ABC/P",
-            "activatorName": "Taro",
-            "frequency": "14.285",
-            "mode": "SSB",
-            "summitDetails": "Mt. Takao",
-            "highlightColor": null
-        }"#;
-
-        let spot: SotaSpot = serde_json::from_str(json).unwrap();
+        let spot: SotaSpot = serde_json::from_str(SOTA_DB2_SPOT).unwrap();
 
         assert_eq!(spot.id, 123456);
-        assert_eq!(spot.user_id, 100);
-        assert_eq!(spot.callsign, "JA2XYZ");
-        assert_eq!(spot.association_code, "JA");
-        assert_eq!(spot.summit_code, "TK-001");
+        assert_eq!(spot.user_id, Some(100));
+        assert_eq!(spot.callsign.as_deref(), Some("JA2XYZ"));
+        assert_eq!(spot.summit_code, "JA/TK-001");
         assert_eq!(spot.activator_callsign, "JA1ABC/P");
-        assert_eq!(spot.frequency, "14.285");
-        assert_eq!(spot.mode, "SSB");
+        assert_eq!(spot.epoch.as_deref(), Some("a1b2c3"));
     }
 
     #[test]
     fn test_sota_spot_to_domain_spot() {
-        let json = r#"{
-            "id": 123456,
-            "userID": 100,
-            "timeStamp": "2024-06-15T10:30:00",
-            "comments": null,
-            "callsign": "JA2XYZ",
-            "associationCode": "JA",
-            "summitCode": "TK-001",
-            "activatorCallsign": "JA1ABC",
-            "activatorName": "Taro",
-            "frequency": "14.285",
-            "mode": "CW",
-            "summitDetails": "Mt. Takao",
-            "highlightColor": null
-        }"#;
-
-        let sota_spot: SotaSpot = serde_json::from_str(json).unwrap();
+        let sota_spot: SotaSpot = serde_json::from_str(SOTA_DB2_SPOT).unwrap();
         let spot: AppResult<Spot> = sota_spot.into();
         let spot = spot.unwrap();
 
         assert!(matches!(spot.program, AwardProgram::SOTA));
+        // 協会コードを二重に付けない
         assert_eq!(spot.reference, "JA/TK-001");
+        assert_eq!(spot.reference_detail, "Takaosan, 599m, 1 Point");
+        assert_eq!(spot.operator, "JA1ABC");
         assert_eq!(spot.spotter, "JA2XYZ");
+        assert_eq!(spot.frequency, "14.285");
+        assert_eq!(spot.mode, "SSB");
+        assert_eq!(
+            spot.spot_time,
+            Utc.with_ymd_and_hms(2026, 12, 2, 12, 59, 0).unwrap()
+        );
+    }
+
+    #[test]
+    fn test_sota_spot_tolerates_split_code_numeric_frequency_and_nulls() {
+        let json = r#"{
+            "id": 7,
+            "userID": null,
+            "timeStamp": "2026-12-02T12:59:00",
+            "comments": "(null)",
+            "callsign": null,
+            "associationCode": "JA",
+            "summitCode": "tk-001",
+            "activatorCallsign": "JA1ABC",
+            "activatorName": null,
+            "frequency": 7.032,
+            "mode": "cw",
+            "summitDetails": null,
+            "summitName": "Takaosan"
+        }"#;
+        let sota_spot: SotaSpot = serde_json::from_str(json).unwrap();
+        let spot: Spot = AppResult::<Spot>::from(sota_spot).unwrap();
+
+        assert_eq!(spot.reference, "JA/TK-001");
+        assert_eq!(spot.reference_detail, "Takaosan");
+        assert_eq!(spot.frequency, "7.032");
+        assert_eq!(spot.spotter, "");
         assert!(spot.comment.is_none());
+        assert_eq!(
+            spot.spot_time,
+            Utc.with_ymd_and_hms(2026, 12, 2, 12, 59, 0).unwrap()
+        );
     }
 
     // =====================================================

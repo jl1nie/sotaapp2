@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use crate::model::pota::PotaRefLog;
 use crate::model::AwardProgram;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Alert {
     pub program: AwardProgram,
     pub alert_id: i32,

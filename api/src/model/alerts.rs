@@ -13,19 +13,27 @@ use domain::model::AwardProgram;
 #[serde(rename_all = "camelCase")]
 pub struct SotaAlert {
     pub id: i32,
-    #[serde(rename = "userID")]
+    #[serde(rename = "userID", default)]
     pub user_id: i32,
-    pub time_stamp: String,
+    #[serde(default)]
+    pub time_stamp: Option<String>,
     pub date_activated: String,
     pub association_code: String,
     pub summit_code: String,
-    pub summit_details: String,
-    pub frequency: String,
+    #[serde(default)]
+    pub summit_details: Option<String>,
+    #[serde(default)]
+    pub frequency: Option<String>,
+    #[serde(default)]
     pub comments: Option<String>,
     pub activating_callsign: String,
-    pub activator_name: String,
-    pub poster_callsign: String,
-    pub epoch: String,
+    #[serde(default)]
+    pub activator_name: Option<String>,
+    #[serde(default)]
+    pub poster_callsign: Option<String>,
+    /// アラート一覧の epoch(スポットの epoch とは別)
+    #[serde(default)]
+    pub epoch: Option<String>,
 }
 
 impl From<SotaAlert> for AppResult<Alert> {
@@ -37,17 +45,21 @@ impl From<SotaAlert> for AppResult<Alert> {
             program: AwardProgram::SOTA,
             alert_id: a.id,
             user_id: a.user_id,
-            reference: a.association_code.clone() + "/" + &a.summit_code,
-            reference_detail: a.summit_details,
+            reference: if a.summit_code.contains('/') {
+                a.summit_code.clone()
+            } else {
+                a.association_code.clone() + "/" + &a.summit_code
+            },
+            reference_detail: a.summit_details.unwrap_or_default(),
             location: a.association_code,
             activator_name: None,
             operator: call_to_operator(&a.activating_callsign),
             activator: a.activating_callsign,
             start_time: date_activated,
             end_time: None,
-            frequencies: a.frequency,
-            comment: a.comments,
-            poster: Some(a.poster_callsign),
+            frequencies: a.frequency.unwrap_or_default(),
+            comment: a.comments.filter(|c| c != "(null)"),
+            poster: a.poster_callsign,
         })
     }
 }
@@ -299,6 +311,34 @@ mod tests {
         assert_eq!(alert.reference, "JA/TK-001");
         assert_eq!(alert.location, "JA");
         assert!(alert.comment.is_none());
+    }
+
+    #[test]
+    fn test_sota_db2_alert_minimal_fields() {
+        // SOTA API(api-db2)のアラート。日時は "Z" 付き、無い項目があっても読む
+        let json = r#"{
+            "id": 2,
+            "dateActivated": "2026-12-23T01:00:00Z",
+            "associationCode": "JA",
+            "summitCode": "KN-006",
+            "summitDetails": "Ooyama, 1252m, 8 Points",
+            "comments": "(null)",
+            "activatingCallsign": "JL1NIE/1",
+            "posterCallsign": "JL1NIE",
+            "epoch": "xyz"
+        }"#;
+        let sota_alert: SotaAlert = serde_json::from_str(json).unwrap();
+        let alert: Alert = AppResult::<Alert>::from(sota_alert).unwrap();
+
+        assert_eq!(alert.reference, "JA/KN-006");
+        assert_eq!(alert.operator, "JL1NIE");
+        assert_eq!(alert.frequencies, "");
+        assert!(alert.comment.is_none());
+        assert_eq!(alert.poster.as_deref(), Some("JL1NIE"));
+        assert_eq!(
+            alert.start_time,
+            Utc.with_ymd_and_hms(2026, 12, 23, 1, 0, 0).unwrap()
+        );
     }
 
     // =====================================================
