@@ -454,6 +454,7 @@ fn test_create_zip() {
     assert_eq!(&zip_data[0..2], b"PK");
 }
 
+mod combined;
 mod matrix;
 mod options_matrix;
 mod output_encoding;

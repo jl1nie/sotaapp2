@@ -1,7 +1,8 @@
 //! 変換: 読み取った交信(`QsoRecord`)から、SOTA の CSV・ADIF の出力ファイルを作る
 //!
 //! - `sota`: SOTA アクティベーター(CSV・S2S の CSV・ADIF)、SOTA チェイサー(CSV)
-//! - `adif`: 自局の参照ごとの ADIF(POTA・WWFF・SOTA)と、確認画面に出す表
+//! - `adif`: 自局の参照ごとの ADIF(POTA・WWFF・SOTA)と、確認画面に出す表。公園は、選べば新形式(`PotaFormat::Combined`:
+//!   1回の運用を1ファイルにし、`MY_POTA_REF`・`POTA_REF` に公園を並べる)
 //! - `refs`: 備考・QTH の列から、自局・相手の参照を取る
 //! - `files`: 出力ファイルの集まり、CSV の書式、ZIP
 //!

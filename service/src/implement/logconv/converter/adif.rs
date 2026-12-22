@@ -2,7 +2,7 @@
 
 use super::super::adif::{adif_field, AdifField};
 use super::super::callsign::{normalize_callsign, split_callsign};
-use super::super::options::{ConversionOptions, ConversionResult};
+use super::super::options::{ConversionOptions, ConversionResult, PotaFormat};
 use super::super::record::QsoRecord;
 use super::super::reference::RefInfo;
 use super::files::{adif_header, FileSet};
@@ -16,6 +16,8 @@ struct AdifQso {
     display: Vec<String>,
     /// 自局の参照ごとの記録(ファイル名の素になる参照 → ADIF の記録)
     records: Vec<(String, String)>,
+    /// 新形式(`PotaFormat::Combined`)の公園の記録(ファイル名の素になる、自局の公園の並び → ADIF の記録)
+    combined_park: Option<(String, String)>,
 }
 
 /// 運用局のコールサインと、運用者(指定がなければ、運用局のコールサインから取る)
@@ -149,6 +151,37 @@ fn park_records(
     (records, state)
 }
 
+/// 新形式の公園(POTA)の記録: 1交信1記録。自局の公園を `MY_POTA_REF`、相手の公園を `POTA_REF` に、コンマ区切りで並べる
+///
+/// 返すのは、ファイル名の素(自局の公園を `_` でつないだもの。`JA-0001_JA-0002`)と記録、所在地(MY_STATE)。
+/// 所在地は、所在地が1つに決まる公園から引けたものがすべて同じときだけ入れる(2-fer の公園は同じ場所にあるので、
+/// 複数の県にまたがる公園が混ざっていても、もう一方の公園から決まる)。
+fn combined_park_record(
+    fields: &QsoFields,
+    my: &RefInfo,
+    his: &RefInfo,
+    options: &ConversionOptions,
+) -> (Option<(String, String)>, Option<String>) {
+    if my.pota.is_empty() {
+        return (None, None);
+    }
+    let mut states = my.pota.iter().filter_map(|p| options.park_states.get(p));
+    let state = states
+        .next()
+        .filter(|first| states.all(|s| s == *first))
+        .cloned();
+
+    let mut mine = vec![adif_field(AdifField::MyPotaRef, &my.pota.join(","))];
+    if let Some(s) = &state {
+        mine.push(adif_field(AdifField::MyState, s));
+    }
+    if !his.pota.is_empty() {
+        mine.push(adif_field(AdifField::PotaRef, &his.pota.join(",")));
+    }
+    let record = records_for(&fields.base, mine, vec![]);
+    (Some((my.pota.join("_"), record)), state)
+}
+
 /// WWFF の記録(自局の WWFF ごと)
 fn wwff_records(fields: &QsoFields, my: &RefInfo, his: &RefInfo) -> Vec<(String, String)> {
     let theirs: Vec<Vec<String>> = his
@@ -226,7 +259,16 @@ fn adif_qso(qso: &QsoRecord, options: &ConversionOptions) -> Result<AdifQso, Str
     };
     let fields = QsoFields::new(qso, &station, &date, &time);
 
-    let (park, my_state) = park_records(&fields, &my, &his, options);
+    let (park, combined_park, my_state) = match options.pota_format {
+        PotaFormat::PerPark => {
+            let (park, state) = park_records(&fields, &my, &his, options);
+            (park, None, state)
+        }
+        PotaFormat::Combined => {
+            let (combined, state) = combined_park_record(&fields, &my, &his, options);
+            (Vec::new(), combined, state)
+        }
+    };
     // ファイルの並び: 山、公園、WWFF
     let records = sota_records(&fields, &my, &his)
         .into_iter()
@@ -244,6 +286,7 @@ fn adif_qso(qso: &QsoRecord, options: &ConversionOptions) -> Result<AdifQso, Str
         ),
         date,
         records,
+        combined_park,
     })
 }
 
@@ -330,6 +373,21 @@ fn adif_result(
                 files.append_with_header(name.clone(), &header, record);
             }
             if is_park(reference) && !result.file_list.contains(&name) {
+                result.file_list.push(name);
+            }
+        }
+        // 新形式の公園は、自局の公園の組み合わせ(1回の運用)ごとに1ファイル。日付は、公園の従来の書き方と同じく最初の日付
+        if let Some((parks, record)) = &q.combined_park {
+            let name = format!(
+                "{}@{}-{}.adi",
+                safe_name_part(&activator),
+                safe_name_part(parks),
+                first_date
+            );
+            if with_files {
+                files.append_with_header(name.clone(), &header, record);
+            }
+            if !result.file_list.contains(&name) {
                 result.file_list.push(name);
             }
         }

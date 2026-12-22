@@ -574,3 +574,40 @@ async fn check_endpoint_reads_the_same_names() {
         ("JA-0002", "JA-0001", "", "")
     );
 }
+
+/// `POTAFormat`: `combined` なら公園は1回の運用で1ファイル(`MY_POTA_REF`)。なし・未知の値は従来の公園ごとのファイル
+#[tokio::test]
+async fn pota_format_selects_the_combined_park_file() {
+    let csv = row(
+        "JA1AAA",
+        "25/10/18",
+        "01:00U",
+        "",
+        "JA-0101",
+        "JA-0001 JA-0002",
+        "",
+    ) + "\n";
+    let base = json!({"format": "pota", "myQTH": "rmks1", "QTH": "qth", "POTAActivator": "JA1ZZZ"});
+
+    let mut combined = base.clone();
+    combined["POTAFormat"] = json!("combined");
+    let files = zip_of(&csv, combined).await;
+    let name = "JA1ZZZ@JA-0001_JA-0002-20251018.adi";
+    assert_eq!(files.keys().collect::<Vec<_>>(), [name]);
+    assert!(files[name].contains("<MY_POTA_REF:15>JA-0001,JA-0002"));
+    assert!(files[name].contains("<POTA_REF:7>JA-0101"));
+
+    for value in [None, Some("per_park"), Some("unknown")] {
+        let mut opts = base.clone();
+        if let Some(v) = value {
+            opts["POTAFormat"] = json!(v);
+        }
+        let files = zip_of(&csv, opts).await;
+        let got: Vec<&String> = files.keys().collect();
+        assert_eq!(
+            got,
+            ["JA1ZZZ@JA-0001-20251018.adi", "JA1ZZZ@JA-0002-20251018.adi"],
+            "{value:?}"
+        );
+    }
+}
