@@ -71,7 +71,7 @@ fn pota_files_by_kind_of_my_references() {
         // 公園だけが、確認画面のファイルの一覧に入る(山と WWFF は入らない)
         let parks: Vec<&str> = want
             .iter()
-            .filter(|(r, s)| *s == Some("POTA") && r.starts_with("JA-"))
+            .filter(|(_, s)| *s == Some("POTA"))
             .map(|(r, _)| *r)
             .collect();
         assert_eq!(result.file_list.len(), parks.len(), "{case}");
@@ -456,4 +456,28 @@ fn s2s_file_lines_are_a_subset_of_the_date_file() {
     let s2s: Vec<&str> = files["sota-s2s-20251018.csv"].lines().collect();
     assert_eq!(all.len(), 3);
     assert_eq!(s2s, [all[0], all[2]]);
+}
+
+/// 日本以外の公園も、確認画面のファイルの一覧に入る(以前は `JA-`・`JP-` の公園だけだった)。山と WWFF は入らない
+#[test]
+fn parks_of_any_program_are_in_the_file_list() {
+    let rows = [row(
+        "JA1AAA",
+        "01:00U",
+        "",
+        "US-1234 K-0001 VE-10995 JP-0001 KFF-0001 W7W/KG-001",
+        "",
+    )];
+    let result = convert_to_adif(&records(&rows), &rmks1_qth());
+    let list: BTreeSet<&str> = result.file_list.iter().map(String::as_str).collect();
+    let want: BTreeSet<&str> = [
+        "JA1ZZZ-1@US-1234-20251018.adi",
+        "JA1ZZZ-1@K-0001-20251018.adi",
+        "JA1ZZZ-1@VE-10995-20251018.adi",
+        "JA1ZZZ-1@JP-0001-20251018.adi",
+    ]
+    .into();
+    assert_eq!(list, want);
+    // ファイルは、山と WWFF も作る(一覧に出ないだけ)
+    assert_eq!(names(&result.files).len(), 6);
 }

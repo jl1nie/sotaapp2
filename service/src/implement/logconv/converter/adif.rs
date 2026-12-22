@@ -4,7 +4,7 @@ use super::super::adif::{adif_field, AdifField};
 use super::super::callsign::{normalize_callsign, split_callsign};
 use super::super::options::{ConversionOptions, ConversionResult};
 use super::super::record::QsoRecord;
-use super::super::reference::RefInfo;
+use super::super::reference::{get_ref, RefInfo};
 use super::files::{adif_header, FileSet};
 use super::refs::{date_key, error_log, his_ref, my_ref_for_adif};
 
@@ -279,8 +279,11 @@ fn safe_name_part(text: &str) -> String {
         .collect()
 }
 
+/// 公園(POTA)の参照か。備考・QTH の列を読むときと同じ読み方で決める(`US-1234` や `K-0001` など、日本以外の公園も)
+///
+/// 以前は `JA-`・`JP-` を含むかで見ていたので、日本以外の公園は、確認画面のファイルの一覧に出なかった。
 fn is_park(reference: &str) -> bool {
-    reference.contains("JA-") || reference.contains("JP-")
+    get_ref(reference).pota == [reference]
 }
 
 /// Convert QSO records to ADIF format and return file contents
