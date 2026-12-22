@@ -25,10 +25,35 @@ use crate::model::{
     spots::SpotView,
 };
 
+/// キャッシュを分けるための、エンドポイントの名前
+const SPOTS_ALL: &str = "spots";
+const SPOTS_SOTA: &str = "spots/sota";
+const SPOTS_POTA: &str = "spots/pota";
+const ALERTS_ALL: &str = "alerts";
+const ALERTS_SOTA: &str = "alerts/sota";
+const ALERTS_POTA: &str = "alerts/pota";
+const APRS_TRACK: &str = "aprs/track";
+#[cfg(test)]
+const CACHE_ENDPOINTS: [&str; 7] = [
+    SPOTS_ALL,
+    SPOTS_SOTA,
+    SPOTS_POTA,
+    ALERTS_ALL,
+    ALERTS_SOTA,
+    ALERTS_POTA,
+    APRS_TRACK,
+];
+
 /// キャッシュTTL定数
 const CACHE_TTL_SPOTS: i64 = 30;
 const CACHE_TTL_ALERTS: i64 = 180;
 const CACHE_TTL_TRACK: i64 = 60;
+
+/// キャッシュ(MiniKvs)のキー。スポット・アラート・APRS の軌跡は同じ問い合わせで呼ばれることがあるので、
+/// エンドポイントの名前をキーに入れて、別のエンドポイントの中身を返さないようにする
+fn cache_key(endpoint: &str, param: &GetParam) -> String {
+    format!("activation/{}?{}", endpoint, param.to_key())
+}
 
 /// 値を JSON のバイト列にする(キャッシュに入れ、そのままレスポンスにする)
 fn to_json_bytes<T: serde::Serialize>(value: &T) -> AppResult<Bytes> {
@@ -85,10 +110,11 @@ fn apply_common_filters(
 async fn show_spots(
     user_service: Inject<AppRegistry, dyn UserService>,
     kvs_repo: Inject<AppRegistry, dyn KvsRepositry>,
+    endpoint: &str,
     param: GetParam,
     query: FindActBuilder,
 ) -> AppResult<Response> {
-    let key = param.to_key();
+    let key = cache_key(endpoint, &param);
     if let Some(body) = kvs_repo.get(&key).await {
         return Ok(json_response(body));
     };
@@ -116,10 +142,11 @@ async fn show_spots(
 async fn show_alerts(
     user_service: Inject<AppRegistry, dyn UserService>,
     kvs_repo: Inject<AppRegistry, dyn KvsRepositry>,
+    endpoint: &str,
     param: GetParam,
     query: FindActBuilder,
 ) -> AppResult<Response> {
-    let key = param.to_key();
+    let key = cache_key(endpoint, &param);
     if let Some(body) = kvs_repo.get(&key).await {
         return Ok(json_response(body));
     };
@@ -150,7 +177,7 @@ async fn show_sota_spots(
     ValidatedQuery(param): ValidatedQuery<GetParam>,
 ) -> AppResult<Response> {
     let query = FindActBuilder::default().sota();
-    show_spots(user_service, kvs_repo, param, query).await
+    show_spots(user_service, kvs_repo, SPOTS_SOTA, param, query).await
 }
 
 async fn show_pota_spots(
@@ -159,7 +186,7 @@ async fn show_pota_spots(
     ValidatedQuery(param): ValidatedQuery<GetParam>,
 ) -> AppResult<Response> {
     let query = FindActBuilder::default().pota();
-    show_spots(user_service, kvs_repo, param, query).await
+    show_spots(user_service, kvs_repo, SPOTS_POTA, param, query).await
 }
 
 async fn show_all_spots(
@@ -168,7 +195,7 @@ async fn show_all_spots(
     ValidatedQuery(param): ValidatedQuery<GetParam>,
 ) -> AppResult<Response> {
     let query = FindActBuilder::default();
-    show_spots(user_service, kvs_repo, param, query).await
+    show_spots(user_service, kvs_repo, SPOTS_ALL, param, query).await
 }
 
 async fn show_sota_alerts(
@@ -177,7 +204,7 @@ async fn show_sota_alerts(
     ValidatedQuery(param): ValidatedQuery<GetParam>,
 ) -> AppResult<Response> {
     let query = FindActBuilder::default().sota();
-    show_alerts(user_service, kvs_repo, param, query).await
+    show_alerts(user_service, kvs_repo, ALERTS_SOTA, param, query).await
 }
 
 async fn show_pota_alerts(
@@ -186,7 +213,7 @@ async fn show_pota_alerts(
     ValidatedQuery(param): ValidatedQuery<GetParam>,
 ) -> AppResult<Response> {
     let query = FindActBuilder::default().pota();
-    show_alerts(user_service, kvs_repo, param, query).await
+    show_alerts(user_service, kvs_repo, ALERTS_POTA, param, query).await
 }
 
 async fn show_all_alerts(
@@ -195,7 +222,7 @@ async fn show_all_alerts(
     ValidatedQuery(param): ValidatedQuery<GetParam>,
 ) -> AppResult<Response> {
     let query = FindActBuilder::default();
-    show_alerts(user_service, kvs_repo, param, query).await
+    show_alerts(user_service, kvs_repo, ALERTS_ALL, param, query).await
 }
 
 async fn show_aprs_log(
@@ -234,7 +261,7 @@ async fn show_aprs_track(
     kvs_repo: Inject<AppRegistry, dyn KvsRepositry>,
     ValidatedQuery(param): ValidatedQuery<GetParam>,
 ) -> AppResult<Response> {
-    let key = param.to_key();
+    let key = cache_key(APRS_TRACK, &param);
     if let Some(body) = kvs_repo.get(&key).await {
         return Ok(json_response(body));
     };
@@ -282,6 +309,45 @@ mod tests {
     use crate::model::param::GetParam;
     use chrono::{Duration, Utc};
     use domain::model::event::{FindActBuilder, GroupBy};
+
+    // =====================================================
+    // キャッシュのキー
+    // =====================================================
+
+    #[test]
+    fn cache_keys_differ_between_endpoints_for_the_same_query() {
+        let param = GetParam {
+            hours_ago: Some(24),
+            pat_ref: Some("^(JA|JP-)".to_string()),
+            ..Default::default()
+        };
+        let keys: Vec<String> = CACHE_ENDPOINTS
+            .iter()
+            .map(|e| cache_key(e, &param))
+            .collect();
+        for (i, a) in keys.iter().enumerate() {
+            for b in keys.iter().skip(i + 1) {
+                assert_ne!(
+                    a, b,
+                    "同じ問い合わせで、別のエンドポイントのキャッシュが重なる"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cache_key_still_depends_on_the_query() {
+        let a = GetParam {
+            hours_ago: Some(3),
+            ..Default::default()
+        };
+        let b = GetParam {
+            hours_ago: Some(24),
+            ..Default::default()
+        };
+        assert_ne!(cache_key(SPOTS_SOTA, &a), cache_key(SPOTS_SOTA, &b));
+        assert_eq!(cache_key(SPOTS_SOTA, &a), cache_key(SPOTS_SOTA, &a.clone()));
+    }
 
     // =====================================================
     // apply_common_filters テスト
