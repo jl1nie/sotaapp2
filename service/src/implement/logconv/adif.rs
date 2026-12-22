@@ -30,6 +30,10 @@ pub enum AdifField {
     SigInfo,
     SotaRef,
     MySotaRef,
+    /// 相手の公園(コンマ区切りの並び。ADIF 3.1.4)
+    PotaRef,
+    /// 自局の公園(コンマ区切りの並び。ADIF 3.1.4)
+    MyPotaRef,
     ProgramId,
     AdifVer,
 }
@@ -55,6 +59,8 @@ impl AdifField {
             Self::SigInfo => "SIG_INFO",
             Self::SotaRef => "SOTA_REF",
             Self::MySotaRef => "MY_SOTA_REF",
+            Self::PotaRef => "POTA_REF",
+            Self::MyPotaRef => "MY_POTA_REF",
             Self::ProgramId => "PROGRAMID",
             Self::AdifVer => "ADIF_VER",
         }

@@ -1,7 +1,7 @@
 //! リクエストのオプション(`options` の JSON)
 
 use serde::Deserialize;
-use service::implement::logconv::{ConversionOptions, HisQth, MyQth};
+use service::implement::logconv::{ConversionOptions, HisQth, MyQth, PotaFormat};
 
 /// 出力形式
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -39,6 +39,9 @@ pub struct ConversionOptionsRequest {
     /// POTAオペレーターコールサイン
     #[serde(rename = "POTAOperator")]
     pub pota_operator: Option<String>,
+    /// 公園(POTA)の ADIF の書き方(`per_park` / `combined`)。指定がなければ従来の `per_park`
+    #[serde(rename = "POTAFormat")]
+    pub pota_format: Option<PotaFormat>,
 }
 
 impl From<ConversionOptionsRequest> for ConversionOptions {
@@ -51,6 +54,7 @@ impl From<ConversionOptionsRequest> for ConversionOptions {
             sota_activator: req.sota_activator.unwrap_or_default(),
             pota_activator: req.pota_activator.unwrap_or_default(),
             pota_operator: req.pota_operator.unwrap_or_default(),
+            pota_format: req.pota_format.unwrap_or_default(),
             ..Default::default()
         }
     }

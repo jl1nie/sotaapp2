@@ -37,6 +37,23 @@ pub enum HisQth {
     None,
 }
 
+/// 公園(POTA)の ADIF の書き方
+///
+/// pota.app は 2026-11-12 から、ADIF の `MY_POTA_REF`・`POTA_REF`(公園のコンマ区切りの並び。ADIF 3.1.4)を
+/// 読む。複数の公園を1ファイルで上げたときの扱いは公式の説明がまだないので、従来の書き方を既定に残す。
+/// API では `combined` / `per_park`。未知の値は `per_park` として扱う(`#[serde(other)]` は最後の値に付ける)。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PotaFormat {
+    /// 新形式: 自局の公園の組み合わせ(1回の運用)ごとに1ファイル。1交信1記録で、自局の公園を `MY_POTA_REF`、
+    /// 相手の公園を `POTA_REF` にコンマ区切りで並べる
+    Combined,
+    /// 従来: 自局の公園ごとに別ファイル(`MY_SIG_INFO`)。相手の公園が複数なら、公園ごとの別の記録(`SIG_INFO`)
+    #[default]
+    #[serde(other)]
+    PerPark,
+}
+
 /// Conversion options
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ConversionOptions {
@@ -57,6 +74,9 @@ pub struct ConversionOptions {
     /// 公園(POTA)の所在地。ADIF の MY_STATE になる(例: `JP-0117` → `TK`)。引けなかった公園は入っていない
     #[serde(default)]
     pub park_states: std::collections::HashMap<String, String>,
+    /// 公園(POTA)の ADIF の書き方
+    #[serde(default)]
+    pub pota_format: PotaFormat,
 }
 
 /// Conversion result
