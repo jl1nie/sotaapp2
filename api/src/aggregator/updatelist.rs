@@ -54,7 +54,8 @@ pub async fn update_summit_list(config: AppConfig, registry: Arc<AppRegistry>) -
     let endpoint = config.sota_summitlist_endpoint.clone();
 
     tracing::info!("Downloading summit list from {}", endpoint);
-    download_to_file(&endpoint, SOTA_CSV_PATH, None).await?;
+    // sotadata.org.uk にも、SOTA API と同じ名前(アプリ名とコールサイン)を名乗る
+    download_to_file(&endpoint, SOTA_CSV_PATH, Some(&config.sota_user_agent)).await?;
     tracing::info!("Downloaded summit list to {}", SOTA_CSV_PATH);
 
     let count = service

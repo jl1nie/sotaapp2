@@ -9,6 +9,7 @@ use common::error::{AppError, AppResult};
 use registry::{AppRegistry, AppState};
 
 use super::aprs_packet::process_incoming_packet;
+use super::sota::{self, SotaFeed};
 
 /// APRS の受信が失敗したときに次を試すまでの待ち時間
 const APRS_ERROR_BACKOFF: Duration = Duration::from_secs(1);
@@ -20,16 +21,25 @@ pub async fn build(config: &AppConfig, state: &AppState) -> AppResult<()> {
     let spot_interval = Duration::from_secs(config.spot_update_interval);
     let sched = JobScheduler::new().await.map_err(AppError::CronjobError)?;
 
+    // SOTA API(スポットとアラート)は、決まりを守るためこのポーラーだけが呼ぶ
+    let sota_feed = Arc::new(SotaFeed::default());
+    let sota_handle = tokio::spawn(sota::run(
+        config.clone(),
+        registry.clone(),
+        sota_feed.clone(),
+    ));
+
     let config_alert = config.clone();
     let registry_alert = registry.clone();
-    let shutdown = config_alert.shutdown_rx.clone();
+    let mut shutdown = config_alert.shutdown_rx.clone();
+    let feed_alert = sota_feed.clone();
 
     let alert_handle = tokio::spawn(async move {
-        'outer: loop {
+        loop {
             tracing::info!("Starting alert update");
             match tokio::time::timeout(
                 Duration::from_secs(120),
-                update_alerts(&config_alert, &registry_alert),
+                update_alerts(&config_alert, &registry_alert, feed_alert.alerts()),
             )
             .await
             {
@@ -38,12 +48,15 @@ pub async fn build(config: &AppConfig, state: &AppState) -> AppResult<()> {
                 Err(_) => tracing::error!("Update Alert timed out after 120s"),
             }
 
-            for _ in 0..30 {
-                if *shutdown.borrow() {
-                    tracing::info!("Shutdown alert update job");
-                    break 'outer;
-                }
-                tokio::time::sleep(alert_interval / 30).await;
+            // 間隔がたつか、SOTA の新しいアラートが取れたら、もう一度まとめて更新する
+            tokio::select! {
+                _ = tokio::time::sleep(alert_interval) => {}
+                _ = feed_alert.alerts_updated.notified() => {}
+                _ = shutdown.changed() => {}
+            }
+            if *shutdown.borrow() {
+                tracing::info!("Shutdown alert update job");
+                break;
             }
         }
     });
@@ -126,6 +139,6 @@ pub async fn build(config: &AppConfig, state: &AppState) -> AppResult<()> {
 
     sched.start().await.map_err(AppError::CronjobError)?;
 
-    let _res = tokio::join!(alert_handle, spot_handle);
+    let _res = tokio::join!(alert_handle, spot_handle, sota_handle);
     Ok(())
 }

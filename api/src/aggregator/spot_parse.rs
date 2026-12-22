@@ -6,7 +6,7 @@ use crate::model::spots::{PotaSpot, SotaSpot};
 
 /// 取得した JSON 配列を1件ずつデシリアライズする。
 /// 形式が不正な1件のために、同じ応答の他の要素まで捨てないようにする。
-fn parse_items<T: serde::de::DeserializeOwned>(body: &[u8], label: &str) -> Vec<T> {
+pub(crate) fn parse_items<T: serde::de::DeserializeOwned>(body: &[u8], label: &str) -> Vec<T> {
     let items: Vec<serde_json::Value> = match serde_json::from_slice(body) {
         Ok(v) => v,
         Err(e) => {
@@ -41,6 +41,17 @@ fn is_deprecated_placeholder(body: &[u8]) -> bool {
                 })
         })
         .unwrap_or(false)
+}
+
+/// 一覧の先頭の要素の `epoch`(SOTA API は各要素に epoch を入れて返す)
+pub fn first_epoch(body: &[u8]) -> Option<String> {
+    let items: Vec<serde_json::Value> = serde_json::from_slice(body).ok()?;
+    items
+        .first()?
+        .get("epoch")?
+        .as_str()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 pub fn sota_spots_from_body(body: &[u8]) -> Vec<Spot> {
