@@ -207,7 +207,7 @@ fn unzip(bytes: &[u8]) -> std::collections::BTreeMap<String, String> {
         let mut f = zip.by_index(i).unwrap();
         let mut body = String::new();
         f.read_to_string(&mut body).unwrap();
-        files.insert(f.name().to_string(), body.replace("\r\n", "\n"));
+        files.insert(f.name().unwrap().to_string(), body.replace("\r\n", "\n"));
     }
     files
 }

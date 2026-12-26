@@ -12,7 +12,7 @@ use domain::model::sota::{
     SummitReviewSummary,
 };
 use sqlx::sqlite::{SqlitePool, SqliteRow};
-use sqlx::{QueryBuilder, Row, Sqlite, SqliteConnection};
+use sqlx::{AssertSqlSafe, QueryBuilder, Row, Sqlite, SqliteConnection};
 
 /// SQLite の変数の上限(32766)に収まる、IN (...) の 1 回あたりの件数
 const IN_CHUNK: usize = 500;
@@ -203,9 +203,10 @@ pub async fn import_summit_estimates(
                 .map_err(db_error("insert keep_summits"))?;
         }
         for table in ["summit_pota_estimates", "summit_estimates_meta"] {
-            sqlx::query(&format!(
+            // 表の名前は上の固定の 2 つだけ
+            sqlx::query(AssertSqlSafe(format!(
                 "DELETE FROM {table} WHERE summit_code NOT IN (SELECT summit_code FROM keep_summits)"
-            ))
+            )))
             .execute(&mut *tx)
             .await
             .map_err(db_error("delete summits not in file"))?;
@@ -245,8 +246,8 @@ pub async fn find_summit_pota(
     pool: &SqlitePool,
     summit_code: &SummitCode,
 ) -> AppResult<Vec<SummitPota>> {
-    let sql = served_sql();
-    let rows = sqlx::query(&sql)
+    // 埋め込むのは定数だけ。値は bind する
+    let rows = sqlx::query(AssertSqlSafe(served_sql()))
         .bind(summit_code.inner_ref())
         .fetch_all(pool)
         .await
@@ -579,7 +580,8 @@ pub async fn find_summit_review_detail(
         WHERE e.summit_code = $1 ORDER BY e.muni_key, e.pota_code
     "#
     );
-    let pair_rows = sqlx::query(&sql)
+    // 埋め込むのは定数だけ。値は bind する
+    let pair_rows = sqlx::query(AssertSqlSafe(sql))
         .bind(code)
         .fetch_all(pool)
         .await
@@ -1031,11 +1033,14 @@ mod tests {
     async fn serving_query_looks_parks_up_by_index_not_by_scanning() {
         // pota_references は約 9.7 万行。全行を走査したり一時的な索引を作ったりすると、本番の小さなマシンで /pota が数秒かかる
         let (pool, _d) = setup().await;
-        let plan = sqlx::query(&format!("EXPLAIN QUERY PLAN {}", served_sql()))
-            .bind("JA/KN-017")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+        let plan = sqlx::query(AssertSqlSafe(format!(
+            "EXPLAIN QUERY PLAN {}",
+            served_sql()
+        )))
+        .bind("JA/KN-017")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         let detail: Vec<String> = plan.iter().map(|r| r.get::<String, _>("detail")).collect();
         for d in &detail {
             assert!(!d.contains("SCAN pota_references"), "{detail:?}");
@@ -1263,9 +1268,9 @@ mod tests {
             ("summit_reviews", 1),
             ("summit_maps", 1),
         ] {
-            let n: i64 = sqlx::query_scalar(&format!(
+            let n: i64 = sqlx::query_scalar(AssertSqlSafe(format!(
                 "SELECT COUNT(*) FROM {table} WHERE summit_code = 'JA/KN-017'"
-            ))
+            )))
             .fetch_one(&pool)
             .await
             .unwrap();
