@@ -6,12 +6,12 @@ use domain::model::event::{CenterRadius, FindAct, FindLog, FindRef};
 use domain::model::AwardProgram::{self, POTA, SOTA, WWFF};
 use sqlx::Sqlite;
 
-pub fn findref_query_builder<'a>(
+pub fn findref_query_builder(
     mode: AwardProgram,
     logid: Option<LogId>,
     query: &str,
-    r: &'a FindRef,
-) -> QueryBuilder<'a, Sqlite> {
+    r: &FindRef,
+) -> QueryBuilder<Sqlite> {
     let mut builder = QueryBuilder::new(query);
 
     if let Some(logid) = logid {
@@ -161,11 +161,7 @@ pub fn findref_query_builder<'a>(
     builder
 }
 
-pub fn findact_query_builder<'a>(
-    is_alert: bool,
-    query: &str,
-    r: &'a FindAct,
-) -> QueryBuilder<'a, Sqlite> {
+pub fn findact_query_builder(is_alert: bool, query: &str, r: &FindAct) -> QueryBuilder<Sqlite> {
     let mut builder = QueryBuilder::new(query);
 
     if let Some(prog) = &r.program {
@@ -209,7 +205,7 @@ pub fn findact_query_builder<'a>(
     builder
 }
 
-pub fn findlog_query_builder<'a>(query: &str, r: &FindLog) -> QueryBuilder<'a, Sqlite> {
+pub fn findlog_query_builder(query: &str, r: &FindLog) -> QueryBuilder<Sqlite> {
     let mut builder = QueryBuilder::new(query);
 
     if r.activation {

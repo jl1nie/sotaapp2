@@ -44,7 +44,7 @@ tower = "0.5.2"
 tower-http = { version = "^0.6", features = ["trace", "cors", "fs", "compression-gzip"] }
 tokio = { version = "^1.42", features = ["full"] }
 tokio-cron-scheduler = "0.13.0"
-sqlx = { version = "^0.8", features = [
+sqlx = { version = "^0.9", features = [
     "runtime-tokio",
     "tls-rustls",
     "uuid",
@@ -77,12 +77,11 @@ mockall = "0.13"
 axum-test = "16"
 tempfile = "3"
 validator = { version = "0.19", features = ["derive"] }
-utoipa = { version = "5", features = ["axum_extras", "chrono", "uuid"] }
-utoipa-swagger-ui = { version = "9", features = ["axum"] }
+utoipa = { version = "6", features = ["axum_extras", "chrono", "uuid"] }
+utoipa-swagger-ui = { version = "10", features = ["axum"] }
 plotters = { version = "0.3", default-features = false, features = ["svg_backend", "line_series", "point_series"] }
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 once_cell = "1.20"
-lopdf = "0.34"
 printpdf = { version = "0.7", features = ["embedded_images"] }
 image = { version = "0.24", default-features = false, features = ["jpeg", "png"] }
 

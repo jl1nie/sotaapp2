@@ -24,7 +24,6 @@ zip.workspace = true
 flate2.workspace = true
 once_cell.workspace = true
 tokio = { workspace = true, features = ["time"] }
-lopdf.workspace = true
 printpdf.workspace = true
 image.workspace = true
 
