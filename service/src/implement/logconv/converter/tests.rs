@@ -379,10 +379,9 @@ fn legacy_parity_hamlog_ios() {
     // 旧版は、読み取りに失敗した行を、エラー文つきの記録として ADIF の中に残す。
     // 新版は、その記録を ADIF に入れない(エラーは、確認の画面と error_log で知らせる)。
     // それ以外の記録は、旧版と同じ
-    for name in ["JA1ZZZ-1@JA-0001-20251018.adi"] {
-        let legacy_adif = legacy!("ios_pota/JA1ZZZ-1@JA-0001-20251018.adi");
-        assert!(legacy_adif.starts_with(adif.files[name].as_str()), "{name}");
-    }
+    let name = "JA1ZZZ-1@JA-0001-20251018.adi";
+    let legacy_adif = legacy!("ios_pota/JA1ZZZ-1@JA-0001-20251018.adi");
+    assert!(legacy_adif.starts_with(adif.files[name].as_str()), "{name}");
     assert_eq!(
         adif.files["JA1ZZZ-1@JA-TK-001-20251018.adi"],
         legacy!("ios_pota/JA1ZZZ-1@JA-TK-001-20251018.adi")
